@@ -1,0 +1,22 @@
+src/muse2api/drivers/browser/driver.py
+  s_5945019555852b::t_aa7723855f960a 301-306
+tests/test_browser_cookies.py
+  s_5945019555852b::t_d68c3c1acf5bb3 1-26,28-33,35-70
+  s_5945019555852b::t_9c0d9cc7e93a6c 27,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65b9b4cb8344d85bdc064eb1aa6235921e4c23ff",
+  "prompts": {},
+  "sessions": {
+    "s_5945019555852b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "802f3722-38f2-4e1c-ac7f-e2d616d4cca4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Viet Phung <vietphung@everfit.io>"
+    }
+  }
+}
