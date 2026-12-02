@@ -3,6 +3,8 @@ Chromium refuses."""
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from muse2api.accounts import Account
@@ -15,13 +17,19 @@ class _ChromiumCookies:
     host-only (no Domain), on path ``/`` and secure, a prefixed cookie set by URL needs an
     https URL, and every cookie needs a url or a domain."""
 
-    def __init__(self) -> None:
+    closed = False
+
+    def __init__(self, refuse: tuple[str, ...] = ()) -> None:
         self.set: dict[str, dict] = {}
+        self.refuse = refuse
+        """Names Chromium refuses for a reason not modelled here (a bad name, a bad value)."""
 
     async def send(self, method: str, params: dict | None = None, timeout: float = 30.0) -> dict:
         assert method == "Network.setCookie"
         params = dict(params or {})
         name = params["name"]
+        if name in self.refuse:
+            raise CDPError("Sanitizing cookie failed")
         if "url" not in params and "domain" not in params:
             raise CDPError("At least one of the url or domain needs to be specified")
         if name.lower().startswith("__host-") and (
@@ -68,3 +76,32 @@ async def test_host_prefix_is_matched_like_chromium(name):
     session = _ChromiumCookies()
     await BrowserDriver._set_cookies(session, Account(id="a0", cookies={name: "v"}))  # type: ignore[arg-type]
     assert "domain" not in session.set[name]
+
+
+async def test_a_refused_extra_cookie_is_skipped_and_the_rest_load(caplog):
+    session = _ChromiumCookies(refuse=("bad_extra",))
+    account = Account(
+        id="a0",
+        cookies={"hatch_sess": "s", "bad_extra": "secret-extra-value", "later": "l"},
+    )
+    with caplog.at_level(logging.WARNING):
+        await BrowserDriver._set_cookies(session, account)  # type: ignore[arg-type]
+    assert set(session.set) == {"hatch_sess", "later"}
+    assert "bad_extra" in caplog.text
+    assert "secret-extra-value" not in caplog.text
+
+
+@pytest.mark.parametrize("name", ["hatch_sess", "hatch_gw", "hatch_vml", "hatch_native_auth_device"])
+async def test_a_refused_session_cookie_still_fails(name, caplog):
+    session = _ChromiumCookies(refuse=(name,))
+    account = Account(id="a0", cookies={name: "secret-session-value", "other": "o"})
+    with caplog.at_level(logging.DEBUG), pytest.raises(CDPError):
+        await BrowserDriver._set_cookies(session, account)  # type: ignore[arg-type]
+    assert "secret-session-value" not in caplog.text
+
+
+async def test_a_closed_connection_is_not_mistaken_for_a_refused_cookie():
+    session = _ChromiumCookies(refuse=("extra",))
+    session.closed = True
+    with pytest.raises(CDPError):
+        await BrowserDriver._set_cookies(session, Account(id="a0", cookies={"extra": "e"}))  # type: ignore[arg-type]

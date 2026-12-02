@@ -304,7 +304,16 @@ class BrowserDriver(MuseDriver):
                 params["url"] = f"{muse.SITE}/"
             else:
                 params["domain"] = ".muse.ai"
-            await session.send("Network.setCookie", params)
+            try:
+                await session.send("Network.setCookie", params)
+            except CDPError as exc:
+                # The account cannot work without a session cookie, and a closed
+                # connection is not a refused cookie; any other refusal costs one cookie.
+                if name in muse.SESSION_COOKIES or session.closed:
+                    raise
+                # Name only: the value is a credential.
+                log.warning("account %s: Chromium refused cookie %s (%s); skipped",
+                            account.id, name, exc)
 
     @staticmethod
     def _forget(tab: _Tab) -> None:
