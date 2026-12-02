@@ -293,12 +293,17 @@ class BrowserDriver(MuseDriver):
             params = {
                 "name": name,
                 "value": value,
-                "domain": ".muse.ai",
                 "path": "/",
                 "secure": True,
                 # Never hand Chromium a past expiry; it would drop the cookie silently.
                 "expires": exp if exp > floor else time.time() + 7 * 86400,
             }
+            if name.lower().startswith("__host-"):
+                # A __Host- cookie must be host-only: Chromium refuses one with a Domain
+                # ("Sanitizing cookie failed"), which failed every request of the account.
+                params["url"] = f"{muse.SITE}/"
+            else:
+                params["domain"] = ".muse.ai"
             await session.send("Network.setCookie", params)
 
     @staticmethod
