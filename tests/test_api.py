@@ -252,6 +252,21 @@ def test_image_edits_rejects_bad_input(client, auth):
     assert bad_n.status_code == 400
 
 
+def test_an_import_lacking_only_hatch_vml_is_renewed_once(client, admin, monkeypatch):
+    renewed = []
+
+    async def renew(pool, driver, account_id):
+        renewed.append(account_id)
+        pool.get(account_id).cookies["hatch_vml"] = "fresh"
+        return {"ok": True}
+
+    monkeypatch.setattr("muse2api.api.routes.admin.renew_account", renew)
+    r = client.post("/admin/accounts", headers=admin,
+                    json={"cookies": {"hatch_sess": "s1", "hatch_native_auth_device": "d1"}})
+    assert r.json()["missing_cookies"] == []
+    assert renewed == [r.json()["account"]["id"]]
+
+
 def test_admin_accounts_crud(client, auth, admin):
     assert client.get("/admin/accounts", headers=auth).status_code == 401
 
@@ -260,7 +275,8 @@ def test_admin_accounts_crud(client, auth, admin):
     assert r.status_code == 200
     acc = r.json()["account"]
     assert acc["cookies"]["hatch_sess"] != "secretvalue123"
-    assert "hatch_vml" in r.json()["missing_cookies"]
+    assert "hatch_native_auth_device" in r.json()["missing_cookies"]
+    assert "hatch_gw" not in r.json()["missing_cookies"]
 
     r = client.patch(f"/admin/accounts/{acc['id']}", headers=admin, json={"enabled": False})
     assert r.json()["account"]["enabled"] is False

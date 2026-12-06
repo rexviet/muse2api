@@ -91,7 +91,7 @@ async def test_a_refused_extra_cookie_is_skipped_and_the_rest_load(caplog):
     assert "secret-extra-value" not in caplog.text
 
 
-@pytest.mark.parametrize("name", ["hatch_sess", "hatch_gw", "hatch_vml", "hatch_native_auth_device"])
+@pytest.mark.parametrize("name", ["hatch_sess", "hatch_vml", "hatch_native_auth_device"])
 async def test_a_refused_session_cookie_still_fails(name, caplog):
     session = _ChromiumCookies(refuse=(name,))
     account = Account(id="a0", cookies={name: "secret-session-value", "other": "o"})

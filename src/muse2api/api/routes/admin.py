@@ -6,19 +6,21 @@ one-click cookie import is planned on top of them too (see docs/ARCHITECTURE.md)
 
 from __future__ import annotations
 
+import contextlib
 import time
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, Depends, Query
 
 from ... import __version__
 from ...accounts.keepalive import renew_account
 from ...accounts.model import Account, AccountStatus
 from ...auth.keys import ApiKey
-from ...errors import InvalidRequest, NotFound
+from ...errors import InvalidRequest, NotFound, UpstreamError
 from ...services.billing import to_micro, usd
 from ...services.container import Services
-from ...upstream.muse import missing_session_cookies
+from ...upstream.muse import RENEWED_COOKIES, missing_session_cookies
 from ..deps import get_services, require_admin_key
 from ..schemas import (
     AccountCreate,
@@ -30,6 +32,19 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin_key)])
+
+
+async def _complete_session(svc: Services, acc: Account) -> list[str]:
+    """The session cookies ``acc`` still lacks, after one renewal when only the ones the
+    session endpoint hands back are missing (an export often has no live hatch_vml)."""
+    missing = missing_session_cookies(acc.cookies)
+    if missing and set(missing) <= set(RENEWED_COOKIES) and svc.driver.capabilities.renew_session:
+        # The cookies are stored either way; a muse.ai that does not answer now leaves
+        # the gap for the keepalive loop and is reported as still missing.
+        with contextlib.suppress(UpstreamError, httpx.HTTPError):
+            await renew_account(svc.pool, svc.driver, acc.id)
+        missing = missing_session_cookies(acc.cookies)
+    return missing
 
 
 def _get(svc: Services, account_id: str) -> Account:
@@ -62,7 +77,8 @@ async def create_account(body: AccountCreate, svc: Services = Depends(get_servic
     acc = Account(label=body.label, email=body.email.strip(), cookies=cookies, cookie_expires=body.cookie_expires,
                   enabled=body.enabled)
     await svc.pool.upsert(acc)
-    return {"account": acc.public(), "missing_cookies": missing_session_cookies(cookies)}
+    missing = await _complete_session(svc, acc)
+    return {"account": acc.public(), "missing_cookies": missing}
 
 
 @router.patch("/accounts/{account_id}")
@@ -83,6 +99,9 @@ async def update_account(account_id: str, body: AccountUpdate,
     if body.cookie_expires is not None:
         acc.cookie_expires = body.cookie_expires
     await svc.pool.upsert(acc)
+    if body.cookies is not None:
+        missing = await _complete_session(svc, acc)
+        return {"account": acc.public(), "missing_cookies": missing}
     return {"account": acc.public()}
 
 
